@@ -1,5 +1,5 @@
 /** The pages as they are in the built APK, in Chrome, with a stand-in for MainActivity's part.
- *  From the repo's root: node android-pustakam/test/web.mjs <unzipped apk>/assets/web [books folder] [screenshots folder] */
+ *  From the repo's root: node test/web.mjs <unzipped apk>/assets/web [books folder] [screenshots folder] */
 import { chromium } from 'playwright-core';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';

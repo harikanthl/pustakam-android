@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-/** Puts static/pustakam in the app, with the few changes a tablet needs. A change that no longer fits stops the build. */
+/** Puts the reader in the app, with the few changes a tablet needs. A change that no longer fits stops the build. */
 abstract class BundleReader : DefaultTask() {
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -185,7 +185,7 @@ android {
 androidComponents {
     onVariants { variant ->
         val task = tasks.register<BundleReader>("bundleReader${variant.name.replaceFirstChar(Char::uppercase)}") {
-            site.set(rootProject.layout.projectDirectory.dir(providers.gradleProperty("reader").getOrElse("../static/pustakam")))
+            site.set(rootProject.layout.projectDirectory.dir(providers.gradleProperty("reader").getOrElse("reader")))
             ours.set(layout.projectDirectory.dir("src/main/web"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, BundleReader::out)
