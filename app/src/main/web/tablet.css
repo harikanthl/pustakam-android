@@ -1,0 +1,13 @@
+/* These need the website (articles by link, sharing to Oh Mynaa, the way back to it). */
+#omn-back, #omn-share, #omn-share-line, #add-link, #empty-link { display: none !important; }
+
+/* Without color-mix() (Chromium before 111), close to what it would give. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+	body { --panel: #fff; --fill: rgb(0 0 0 / 0.06); --fill2: rgb(0 0 0 / 0.15); --text2: rgb(0 0 0 / 0.62); }
+	body:is([data-theme='dark'], [data-theme='color'], [data-night]) { --panel: #26231f; --raised: #4a4640; --fill: rgb(255 255 255 / 0.09); --fill2: rgb(255 255 255 / 0.22); --text2: rgb(255 255 255 / 0.66); }
+	.finds b { background: rgb(243 181 60 / 0.42); }
+	.notes mark { background: none; box-shadow: inset 0 -3px var(--c); }
+	#drop { background: var(--panel); }
+	#omn-cal .sp:not(.plan) { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
+	#add-btn:hover, #add-btn[aria-expanded='true'] { background: var(--marigold); }
+}
