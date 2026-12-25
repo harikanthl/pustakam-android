@@ -50,3 +50,7 @@ node test/web.mjs <unzipped apk>/assets/web <folder with a few books> [folder fo
 
 - Opening a book takes about 2 seconds, and about 4 the first time.
 - A book that needs more memory than the tablet has can close the app. After that happens twice, the app skips that book.
+
+## Licence
+
+[MIT](LICENSE), for the code written for this app. It does not cover the short pieces of [Folio](https://github.com/proclus381/folio) quoted in `app/src/main/web/page.glsl`, `app/src/main/web/tablet.js` and `app/build.gradle.kts`: those belong to Folio's author, who has not published a licence for them.
