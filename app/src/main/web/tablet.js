@@ -35,6 +35,9 @@ addEventListener('popstate', () => {
 
 await import('./calendar.js');
 
+/** A tablet that needs lighter drawing (MainActivity.kt decides; its files are then the ones in slow/ as well). */
+const slow = native ? native.isSlow() : false;
+
 if (native) {
 	/** What the import needs of a File. Its bytes are read only when its turn comes, so a big folder fits in memory. */
 	const tooBig = new Set(JSON.parse(native.tooBig()));
@@ -122,9 +125,9 @@ let was = '';
 const slides = () => performance.now() - slidAt < 120;
 const turning = () => reader.isOpen && (reader.phase !== 'reading' || reader.sheets.length > 0 || slides());
 function sharpness(low) {
-	if (coarse === low) return;
+	if (!slow || coarse === low) return;
 	coarse = low;
-	roomLight.quick.value = low ? 1 : 0;
+	if (roomLight.quick) roomLight.quick.value = low ? 1 : 0;
 	canvas.style.transform = low ? `scale(${1 / COARSE})` : '';
 }
 // (the page is copied off the canvas while its type is set anew: all of it, then)
@@ -134,6 +137,18 @@ reader.hold = function () {
 	sharpness(false);
 	return hold.call(this);
 };
+// A tablet that was thought fast but isn't: told after some two seconds of movement, most of it under 30 pictures a second.
+// From the next start on it is a slow one.
+const gaps = [];
+let told = false;
+function watch(gap) {
+	if (told || app.importing || gaps.push(gap) < 90) return;
+	if (gaps.sort((a, b) => a - b)[45] > 34) {
+		told = true;
+		native?.foundSlow();
+	}
+	gaps.length = 0;
+}
 app.draw = function () {
 	const now = performance.now();
 	const { x, y } = this.camera.position;
@@ -142,6 +157,7 @@ app.draw = function () {
 	was = view;
 	const moves = !this.lightOnly && (!reader.isOpen || turning());
 	run = moves && now - last < 400 ? run + 1 : 0;
+	if (!slow && run > 1) watch(now - last);
 	last = now;
 	if (run > 1) {
 		sharpness(true);
@@ -176,7 +192,7 @@ const { fly } = OpenBook.prototype;
 let flown = 0;
 let count = -1;
 OpenBook.prototype.fly = function (renderer, sheets) {
-	if (sheets.length && sheets.length === count && ++flown % 3) return;
+	if (slow && sheets.length && sheets.length === count && ++flown % 3) return;
 	count = sheets.length;
 	flown = 0;
 	fly.call(this, renderer, sheets);
@@ -237,7 +253,7 @@ shelf.manageBuilt = function () {
 	return manageBuilt.call(this);
 };
 shelf.ensureCover = function (e) {
-	if (e.coverState !== 'none' || !calm() || performance.now() - madeAt < 120) return;
+	if (e.coverState !== 'none' || !calm() || performance.now() - madeAt < (slow ? 120 : 30)) return;
 	const at = this.entries.indexOf(e);
 	const nearer = (o, i) => o.coverState !== 'ready' && Math.abs(i - this.p) < Math.abs(at - this.p) - 0.01;
 	if (this.entries.some(nearer)) return;
@@ -264,6 +280,6 @@ const { stage } = app;
 const { render: shade } = stage;
 let shaded = 0;
 stage.render = function (...args) {
-	if (this.rush && this.stale && ++shaded % 3) this.stale = false;
+	if (slow && this.rush && this.stale && ++shaded % 3) this.stale = false;
 	return shade.apply(this, args);
 };

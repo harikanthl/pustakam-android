@@ -2,7 +2,10 @@ plugins {
     id("com.android.application")
 }
 
-/** Puts the reader in the app, with the few changes a tablet needs. A change that no longer fits stops the build. */
+/**
+ * Puts the reader in the app: `web/`, with the few changes every tablet needs, and `slow/`, the files a slow tablet gets
+ * instead of the ones in `web/` (MainActivity chooses). A change that no longer fits stops the build.
+ */
 abstract class BundleReader : DefaultTask() {
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -19,6 +22,7 @@ abstract class BundleReader : DefaultTask() {
     fun bundle() {
         val root = out.get().asFile.apply { deleteRecursively() }
         val web = root.resolve("web")
+        val slow = root.resolve("slow")
         site.get().asFile.copyRecursively(web)
         ours.get().asFile.copyRecursively(web, overwrite = true)
         // Offline already; and what needs the website stays out.
@@ -43,44 +47,47 @@ abstract class BundleReader : DefaultTask() {
             room.writeText(js.replace(mix, "\${glow(D.warmth[1])}"))
         }
 
-        // The page's shader, in a version an old tablet can draw (page.glsl).
-        val mats = web.resolve("js/bookmats.js")
-        val js = mats.readText()
-        val from = js.indexOf("void main() {\n#ifdef AIR\n  bool front = gl_FrontFacing;")
-        val to = js.indexOf("`,\n    side: THREE.DoubleSide,\n    // (a leaf just lifted", from)
-        check(from > 0 && to > from) { "bookmats.js: the page's shader changed" }
-        val plain = web.resolve("page.glsl")
-        mats.writeText(js.substring(0, from) + plain.readText().trimEnd() + js.substring(to))
-        plain.delete()
-
-        // A turning leaf's shadow: from 27 lights instead of 85, each counting for more (together still all of the light).
-        val air = web.resolve("js/airleaf.js")
-        var leaf = air.readText()
-        for ((was, now) in listOf("const KEYS = 51;" to "const KEYS = 17;", "const FLAMES = 17;" to "const FLAMES = 5;",
-            "vec3(5.0 / 255.0, 0.0, 0.0)" to "vec3(15.0 / 255.0, 0.0, 0.0)", "vec3(0.0, 15.0 / 255.0, 0.0)" to "vec3(0.0, 51.0 / 255.0, 0.0)",
-            "vec3(0.0, 0.0, 15.0 / 255.0)" to "vec3(0.0, 0.0, 51.0 / 255.0)")) {
-            check(leaf.split(was).size == 2) { "airleaf.js: expected once: $was" }
-            leaf = leaf.replace(was, now)
-        }
-        air.writeText(leaf)
-
-        // A quicker turn, for a tablet that draws fewer pictures of it.
-        val turn = web.resolve("js/turning.js")
-        val slow = "const TURN = 0.82;"
-        turn.readText().let { t ->
-            check(t.split(slow).size == 2) { "turning.js: the turn's length changed" }
-            turn.writeText(t.replace(slow, "const TURN = 0.6;"))
-        }
-
-        fun change(file: String, vararg swaps: Pair<String, String>) {
-            val f = web.resolve("js/$file")
-            var t = f.readText()
+        /** Changes a file, in `web/` or for slow tablets only. */
+        fun change(file: String, vararg swaps: Pair<String, String>, to: File = slow) {
+            val f = to.resolve("js/$file")
+            var t = (if (f.exists()) f else web.resolve("js/$file")).readText()
             for ((was, now) in swaps) {
                 check(t.split(was).size == 2) { "$file: expected once: $was" }
                 t = t.replace(was, now)
             }
+            f.parentFile.mkdirs()
             f.writeText(t)
         }
+
+        // The shelf answers sooner.
+        change("shelf.js",
+            "this.dragging ? 0.06 : this.gliding ? 0.22 : 0.12" to "this.dragging ? 0.03 : this.gliding ? 0.13 : 0.08",
+            "this.gliding ? 0.36 : this.dragging ? 0.12 : 0.2" to "this.gliding ? 0.17 : this.dragging ? 0.08 : 0.12",
+            "this.rowV, 0.26, dt" to "this.rowV, 0.15, dt",
+            "gone > 4 * dt" to "gone > 1e-4", to = web)
+
+        // ---- From here on: for slow tablets (and pdfdoc.js and PDF.js, for all).
+
+        // The page's shader, in a version an old tablet can draw (page.glsl).
+        val js = web.resolve("js/bookmats.js").readText()
+        val from = js.indexOf("void main() {\n#ifdef AIR\n  bool front = gl_FrontFacing;")
+        val to = js.indexOf("`,\n    side: THREE.DoubleSide,\n    // (a leaf just lifted", from)
+        check(from > 0 && to > from) { "bookmats.js: the page's shader changed" }
+        val plain = web.resolve("page.glsl")
+        slow.resolve("js").mkdirs()
+        slow.resolve("js/bookmats.js").writeText(js.substring(0, from) + plain.readText().trimEnd() + js.substring(to))
+        plain.delete()
+
+        // A turning leaf's shadow: from 27 lights instead of 85, each counting for more (together still all of the light).
+        change("airleaf.js",
+            "const KEYS = 51;" to "const KEYS = 17;",
+            "const FLAMES = 17;" to "const FLAMES = 5;",
+            "vec3(5.0 / 255.0, 0.0, 0.0)" to "vec3(15.0 / 255.0, 0.0, 0.0)",
+            "vec3(0.0, 15.0 / 255.0, 0.0)" to "vec3(0.0, 51.0 / 255.0, 0.0)",
+            "vec3(0.0, 0.0, 15.0 / 255.0)" to "vec3(0.0, 0.0, 51.0 / 255.0)")
+
+        // A quicker turn, for a tablet that draws fewer pictures of it.
+        change("turning.js", "const TURN = 0.82;" to "const TURN = 0.6;")
 
         // Books on the move are drawn plainly (`quick`, set by tablet.js): lit at their corners instead of at every pixel,
         // without relief, wear or foil. At rest they are drawn as on the website.
@@ -138,15 +145,11 @@ abstract class BundleReader : DefaultTask() {
     });
 """)
 
-        // The shelf answers sooner, and its shade is worked out coarsely whenever it moves. Fewer books are kept ready.
+        // Fewer books are kept ready, and the shelf's shade is worked out coarsely whenever it moves.
         change("shelf.js",
             "const BUILD_NEAR = 14;" to "const BUILD_NEAR = 10;",
             "const BUILD_FAR = 22;" to "const BUILD_FAR = 15;",
-            "const BUILD_PER_FRAME = 2;" to "const BUILD_PER_FRAME = 1;",
-            "this.dragging ? 0.06 : this.gliding ? 0.22 : 0.12" to "this.dragging ? 0.03 : this.gliding ? 0.13 : 0.08",
-            "this.gliding ? 0.36 : this.dragging ? 0.12 : 0.2" to "this.gliding ? 0.17 : this.dragging ? 0.08 : 0.12",
-            "this.rowV, 0.26, dt" to "this.rowV, 0.15, dt",
-            "gone > 4 * dt" to "gone > 1e-4")
+            "const BUILD_PER_FRAME = 2;" to "const BUILD_PER_FRAME = 1;")
         change("stage.js", "(this.rush ? 2 : 1)" to "(this.rush ? 4 : 1)")
 
         // A page being drawn goes on in slices: each waits while a leaf turns (tablet.js).
@@ -172,9 +175,9 @@ android {
     defaultConfig {
         applicationId = "com.ohmynaa.pustakam"
         minSdk = 22 // (Fire OS 5: the 2017 Fire HD 10, whose web view stops at Chromium 108)
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 36
+        versionCode = 2
+        versionName = "1.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

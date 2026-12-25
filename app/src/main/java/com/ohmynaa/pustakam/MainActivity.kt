@@ -2,9 +2,11 @@ package com.ohmynaa.pustakam
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +16,7 @@ import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -22,7 +25,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -45,9 +50,16 @@ private const val PICK_FILES = 1
 private const val PICK_FOLDER = 2
 private const val SAVE_AS = 3
 
+/** Under this much memory (a 6 GB tablet reports some 5.5) the drawing is the lighter one. */
+private const val PLENTY = 5_000_000_000L
+
 /** Pustakam (static/pustakam) on a tablet: the pages are in the app, the books in its own storage. */
 class MainActivity : Activity() {
     private lateinit var web: WebView
+    private lateinit var frame: FrameLayout
+
+    /** Lighter drawing: the files in slow/ go before those in web/. Stays as it is until the app starts again. */
+    private var slow = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     /** Documents the page may read, by the number in /doc/<number>. */
@@ -65,7 +77,25 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         if (savedInstanceState == null) waiting = bookIn(intent)
+        slow = isSlow()
+        frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        setContentView(frame, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // From Android 15 on a window goes on behind the bars, the camera and the keyboard: the page stays clear of them.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) frame.setOnApplyWindowInsetsListener { v, insets ->
+            val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            WindowInsets.CONSUMED
+        }
+        // (Android 16 no longer calls onBackPressed)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         show()
+    }
+
+    /** Old, short of memory, or seen to be slow (tablet.js measures it). */
+    private fun isSlow(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getPreferences(MODE_PRIVATE).getBoolean("slow", false)) return true
+        val memory = ActivityManager.MemoryInfo().also { getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        return memory.totalMem < PLENTY
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -83,7 +113,7 @@ class MainActivity : Activity() {
         web.webViewClient = Pages()
         web.webChromeClient = Picker()
         web.addJavascriptInterface(Bridge(), "PustakamNative")
-        setContentView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         web.loadUrl(HOME)
     }
 
@@ -111,8 +141,11 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    @SuppressLint("GestureBackNavigation") // (Android 12 and older; newer ones go through the dispatcher, see onCreate)
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    override fun onBackPressed() = back()
+
+    private fun back() {
         if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
     }
 
@@ -129,7 +162,7 @@ class MainActivity : Activity() {
                     answer("application/octet-stream", contentResolver.openInputStream(uri) ?: return missing())
                 } else {
                     if (".." in path.split('/')) return missing()
-                    answer(typeOf(path), assets.open("web/" + path.ifEmpty { "index.html" }))
+                    answer(typeOf(path), page(path.ifEmpty { "index.html" }))
                 }
             } catch (_: IOException) {
                 missing()
@@ -157,6 +190,15 @@ class MainActivity : Activity() {
             show()
             return true
         }
+    }
+
+    private fun page(path: String): java.io.InputStream {
+        if (slow) try {
+            return assets.open("slow/$path")
+        } catch (_: IOException) {
+            // (the same for every tablet)
+        }
+        return assets.open("web/$path")
     }
 
     private fun answer(type: String, body: java.io.InputStream) =
@@ -212,6 +254,12 @@ class MainActivity : Activity() {
             ready = true
             giveWaiting()
         }
+
+        @JavascriptInterface
+        fun isSlow(): Boolean = slow
+
+        @JavascriptInterface
+        fun foundSlow() = getPreferences(MODE_PRIVATE).edit().putBoolean("slow", true).apply()
 
         /**
          * The book being taken in ("": none), written down at once: one too big for the tablet's memory takes the whole
